@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <title>Web Wireshark</title>
+        <style>
+            :root {
+                --primary-blue: #005a9e;
+                --bg-body: #f3f4f6;
+                --bg-card: #ffffff;
+                --border-color: #d1d5db;
+                --text-main: #374151;
+                --p-tcp: #e7e1ff;
+                --p-udp: #daeeff;
+                --p-arp: #faf0d7;
+                --p-icmp: #fce2e1;
+                --p-http: #e7f9ed;
+            }
+            body {
+                font-family: "Segoe UI", Tahoma, sans-serif;
+                margin: 0;
+                display: flex;
+                flex-direction: column;
+                height: 100vh;
+                background: var(--bg-body);
+                overflow: hidden;
+            }
+            .nav {
+                background: #1e293b;
+                color: white;
+                padding: 10px 24px;
+                display: flex;
+                gap: 16px;
+                align-items: center;
+            }
+            .nav input,
+            .nav select {
+                padding: 6px;
+                border-radius: 4px;
+                border: none;
+            }
+            .nav button {
+                padding: 8px 15px;
+                border-radius: 4px;
+                border: none;
+                cursor: pointer;
+                font-weight: bold;
+            }
+            #startBtn {
+                background: #10b981;
+                color: white;
+            }
+            #pauseBtn.active {
+                background: #3b82f6;
+            }
+
+            /* 统计栏与视图切换 */
+            .stats-bar {
+                background: var(--bg-card);
+                padding: 10px 24px;
+                display: flex;
+                align-items: center;
+                gap: 20px;
+                border-bottom: 1px solid var(--border-color);
+                font-size: 13px;
+            }
+            .progress-container {
+                flex: 1;
+                height: 12px;
+                background: #e5e7eb;
+                border-radius: 6px;
+                display: flex;
+                overflow: hidden;
+            }
+
+            .main-container {
+                flex: 1;
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+            }
+            .list-box {
+                flex: 3;
+                margin: 10px;
+                background: white;
+                border-radius: 8px;
+                overflow-y: auto;
+                border: 1px solid var(--border-color);
+            }
+
+            table {
+                width: 100%;
+                border-collapse: collapse;
+                font-size: 12px;
+            }
+            thead th {
+                background: #f8fafc;
+                padding: 10px;
+                position: sticky;
+                top: 0;
+                border-bottom: 2px solid #e2e8f0;
+                z-index: 10;
+            }
+            tbody td {
+                padding: 8px;
+                border-bottom: 1px solid #f1f5f9;
+                font-family: monospace;
+            }
+            tr:hover {
+                background-color: rgba(0, 0, 0, 0.05);
+                cursor: pointer;
+            }
+            tr.selected {
+                background-color: var(--primary-blue) !important;
+                color: white !important;
+            }
+
+            .detail-area {
+                flex: 2;
+                display: flex;
+                gap: 10px;
+                padding: 0 10px 10px;
+                min-height: 250px;
+            }
+            .tree-view,
+            .hex-view {
+                flex: 1;
+                background: white;
+                border-radius: 8px;
+                border: 1px solid var(--border-color);
+                overflow-y: auto;
+                padding: 10px;
+            }
+            .hex-view {
+                font-family: monospace;
+                white-space: pre;
+                font-size: 12px;
+                background: #fafafa;
+                line-height: 1.4;
+            }
+
+            /* 结构树样式 */
+            details {
+                margin-bottom: 4px;
+                border: 1px solid #f1f5f9;
+            }
+            summary {
+                padding: 6px 10px;
+                cursor: pointer;
+                background: #f8fafc;
+                font-weight: bold;
+                outline: none;
+            }
+            .tree-item {
+                padding: 3px 24px;
+                color: #475569;
+                border-left: 1px solid #e2e8f0;
+                margin-left: 10px;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="nav">
+            <strong>接口:</strong>
+            <select id="devSelect">
+                <option>探测中...</option>
+            </select>
+            <strong>过滤器:</strong> <input type="text" id="filterInput" placeholder="" />
+            <button id="startBtn">▶ 开始</button>
+            <button id="pauseBtn">⏸ 暂停</button>
+            <button id="saveBtn">💾 导出</button>
+            <div id="status" style="margin-left: auto">未连接</div>
+        </div>
+
+        <div class="stats-bar">
+            <b>分布:</b>
+            <div class="progress-container">
+                <div id="bar-tcp" style="background: #a29bfe; width: 0%"></div>
+                <div id="bar-udp" style="background: #74b9ff; width: 0%"></div>
+                <div id="bar-arp" style="background: #ffeaa7; width: 0%"></div>
+                <div id="bar-icmp" style="background: #ff7675; width: 0%"></div>
+                <div id="bar-http" style="background: #55efc4; width: 0%"></div>
+            </div>
+            <span>总计: <b id="s-total">0</b></span>
+        </div>
+
+        <div class="dashboard" style="display: flex; background: #fff; border-bottom: 1px solid #ccc; height: 130px; padding: 10px 24px; gap: 20px; flex-shrink: 0">
+            <div class="dash-card" style="flex: 1; overflow-y: auto; background: #fafafa; border: 1px solid #eee; border-radius: 4px; padding: 8px">
+                <h4 style="margin: 0 0 8px 0; font-size: 13px; color: #005a9e; border-bottom: 2px solid #005a9e">报文长度分布</h4>
+                <div id="lenDistStats"></div>
+            </div>
+            <div class="dash-card" style="flex: 1.5; overflow-y: auto; background: #fafafa; border: 1px solid #eee; border-radius: 4px; padding: 8px">
+                <h4 style="margin: 0 0 8px 0; font-size: 13px; color: #005a9e; border-bottom: 2px solid #005a9e">活跃会话 (Top 5)</h4>
+                <div id="streamStats">等待数据...</div>
+            </div>
+            <div class="dash-card" style="flex: 1; overflow-y: auto; background: #fafafa; border: 1px solid #eee; border-radius: 4px; padding: 8px">
+                <h4 style="margin: 0 0 8px 0; font-size: 13px; color: #005a9e; border-bottom: 2px solid #005a9e">详细协议计数</h4>
+                <div id="protoStats"></div>
+            </div>
+        </div>
+
+        <div class="main-container">
+            <div id="listView" class="list-box">
+                <table>
+                    <thead>
+                        <tr>
+                            <th width="50">No.</th>
+                            <th width="100">时间</th>
+                            <th width="140">源地址</th>
+                            <th width="140">目的地址</th>
+                            <th width="80">协议</th>
+                            <th>摘要信息</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pBody"></tbody>
+                </table>
+            </div>
+            <div id="analysisView" class="analysis-box"></div>
+
+            <div class="detail-area">
+                <div id="treeView" class="tree-view">点击报文查看详细协议树...</div>
+                <div id="hexView" class="hex-view">Hex View</div>
+            </div>
+        </div>
+
+        <script>
+            const host = window.location.hostname || "127.0.0.1";
+            const port = window.location.port || "8080";
+            const ws = new WebSocket(`ws://${host}:${port}/ws`);
+            let isPaused = false;
+            let streamMap = {}; // 存会话
+            let lenMap = { "<64": 0, "64-1500": 0, ">1500": 0 }; // 存长度分布
+
+            // 全量分析状态
+            const GlobalState = {
+                endpoints: new Map(),
+                sessions: new Map(),
+            };
+
+            ws.onmessage = (e) => {
+                const msg = JSON.parse(e.data);
+                if (msg.type === "list") {
+                    document.getElementById("devSelect").innerHTML = msg.data.map((d) => `<option value="${d.id}">${d.desc}</option>`).join("");
+                } else if (msg.type === "batch") {
+                    if (isPaused) return;
+
+                    updateStats(msg.stats);
+
+                    renderPackets(msg.data);
+
+                    updateDashboard(msg.data, msg.stats);
+                }
+            };
+
+            function renderDashboardUI(stats) {
+                // 渲染长度卡片
+                document.getElementById("lenDistStats").innerHTML = Object.entries(lenMap)
+                    .map(
+                        ([k, v]) =>
+                            `<div style="font-size:12px; display:flex; justify-content:space-between; border-bottom:1px dashed #ddd; margin-bottom:4px;"><span>${k}B:</span><b>${v}</b></div>`
+                    )
+                    .join("");
+
+                // 渲染会话卡片 (排序)
+                const top = Object.entries(streamMap)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 5);
+                document.getElementById("streamStats").innerHTML = top
+                    .map(
+                        ([id, count]) =>
+                            `<div style="font-size:11px; display:flex; justify-content:space-between; margin-bottom:4px;"><span title="${id}">${id.substring(
+                                0,
+                                22
+                            )}...</span><b>${count}</b></div>`
+                    )
+                    .join("");
+
+                // 渲染协议详情卡片
+                if (stats) {
+                    document.getElementById("protoStats").innerHTML = `
+            <div style="font-size:12px; display:flex; justify-content:space-between; margin-bottom:4px;"><span>TCP:</span><b>${stats.tcp}</b></div>
+            <div style="font-size:12px; display:flex; justify-content:space-between; margin-bottom:4px;"><span>UDP:</span><b>${stats.udp}</b></div>
+            <div style="font-size:12px; display:flex; justify-content:space-between; margin-bottom:4px;"><span>HTTP:</span><b>${stats.http}</b></div>
+            <div style="font-size:12px; display:flex; justify-content:space-between; margin-bottom:4px;"><span>ICMP:</span><b>${stats.icmp}</b></div>
+        `;
+                }
+            }
+
+            function updateMap(map, key, val) {
+                if (!map.has(key)) map.set(key, { sent: 0, recv: 0 });
+                let e = map.get(key);
+                e.sent += val.sent;
+                e.recv += val.recv;
+            }
+
+            function updateStats(s) {
+                if (!s) return;
+                document.getElementById("s-total").innerText = s.total;
+                const total = s.total || 1;
+                ["tcp", "udp", "arp", "icmp", "http"].forEach((p) => {
+                    const bar = document.getElementById(`bar-${p}`);
+                    if (bar) {
+                        bar.style.width = (s[p] / total) * 100 + "%";
+                    }
+                });
+            }
+
+            function getProtoColor(proto) {
+                const p = proto.toLowerCase();
+                if (p.includes("tcp")) return "var(--p-tcp)";
+                if (p.includes("udp")) return "var(--p-udp)";
+                if (p.includes("arp")) return "var(--p-arp)";
+                if (p.includes("icmp")) return "var(--p-icmp)";
+                if (p.includes("http")) return "var(--p-http)";
+                if (p.includes("icmp")) return "var(--p-icmp)";
+                return "white";
+            }
+
+            function renderPackets(data) {
+                const fragment = document.createDocumentFragment();
+                data.forEach((pkt) => {
+                    const tr = document.createElement("tr");
+                    tr.style.backgroundColor = getProtoColor(pkt.proto);
+                    tr.innerHTML = `<td>${pkt.no}</td><td>${pkt.time.toFixed(4)}</td><td>${pkt.src}</td><td>${pkt.dst}</td><td><b>${pkt.proto}</b></td><td>${pkt.info}</td>`;
+                    tr.onclick = () => {
+                        document.querySelectorAll("tr").forEach((r) => r.classList.remove("selected"));
+                        tr.classList.add("selected");
+                        document.getElementById("hexView").innerText = pkt.raw;
+                        renderTree(pkt);
+                    };
+                    fragment.appendChild(tr);
+                });
+                const pBody = document.getElementById("pBody");
+                pBody.insertBefore(fragment, pBody.firstChild);
+                // 自动清理，防止页面卡死
+                while (pBody.children.length > 100) {
+                    pBody.removeChild(pBody.lastChild);
+                }
+            }
+
+            function renderTree(pkt) {
+                const t = pkt.tree;
+                let html = "";
+
+                // Frame 层
+                html += `
+    <details open><summary>Frame ${pkt.no}: ${pkt.len} bytes on wire</summary>
+        <div class="tree-item">Capture Time: ${pkt.time.toFixed(6)} seconds</div>
+        <div class="tree-item">Frame Length: ${pkt.len} bytes</div>
+    </details>`;
+
+                // Ethernet 层
+                html += `
+    <details open><summary>Ethernet II, Src: ${t.eth_src}, Dst: ${t.eth_dst}</summary>
+        <div class="tree-item">Destination: ${t.eth_dst}</div>
+        <div class="tree-item">Source: ${t.eth_src}</div>
+        <div class="tree-item">Type: IPv4 (0x0800)</div>
+    </details>`;
+
+                // IP 层
+                if (t.ip_src) {
+                    html += `
+    <details open><summary>Internet Protocol Version 4, Src: ${t.ip_src}, Dst: ${t.ip_dst}</summary>
+        <div class="tree-item">Header Length: ${t.ip_ihl} bytes</div>
+        <div class="tree-item">Time to Live: ${t.ip_ttl}</div>
+        <div class="tree-item">Protocol: TCP (6)</div>
+        <div class="tree-item">Source: ${t.ip_src}</div>
+        <div class="tree-item">Destination: ${t.ip_dst}</div>
+    </details>`;
+                } else if (t.arp_op) {
+                    html += `
+        <details open><summary>Address Resolution Protocol (${t.arp_op})</summary>
+            <div class="tree-item">Hardware type: ${t.arp_htype}</div>
+            <div class="tree-item">Protocol type: ${t.arp_ptype}</div>
+            <div class="tree-item">Hardware size: ${t.arp_hlen}</div>
+            <div class="tree-item">Protocol size: ${t.arp_plen}</div>
+            <div class="tree-item">Opcode: ${t.arp_op}</div>
+            <div class="tree-item">Sender MAC address: ${t.arp_sha}</div>
+            <div class="tree-item">Sender IP address: ${t.arp_spa}</div>
+            <div class="tree-item">Target MAC address: ${t.arp_tha}</div>
+            <div class="tree-item">Target IP address: ${t.arp_tpa}</div>
+        </details>`;
+                }
+
+                // TCP 层
+                if (t.tcp_sp) {
+                    const f = t.tcp_flags;
+                    html += `
+    <details open><summary>Transmission Control Protocol, Src Port: ${t.tcp_sp}, Dst Port: ${t.tcp_dp}</summary>
+        <div class="tree-item">Source Port: ${t.tcp_sp}</div>
+        <div class="tree-item">Destination Port: ${t.tcp_dp}</div>
+        <div class="tree-item">Sequence Number (raw): ${t.tcp_seq}</div>
+        <div class="tree-item">Acknowledgment Number (raw): ${t.tcp_ack}</div>
+        <div class="tree-item">Header Length: ${t.tcp_hl} bytes</div>
+
+        <details>
+            <summary>Flags: 0x${f.toString(16).padStart(3, "0")} (${getFlagSummary(f)})</summary>
+            <div class="tree-item">${f & 0x20 ? "1" : "0"}... .... = Urgent: ${f & 0x20 ? "Set" : "Not set"}</div>
+            <div class="tree-item">.${f & 0x10 ? "1" : "0"}.. .... = Acknowledgment: ${f & 0x10 ? "Set" : "Not set"}</div>
+            <div class="tree-item">..${f & 0x08 ? "1" : "0"}. .... = Push: ${f & 0x08 ? "Set" : "Not set"}</div>
+            <div class="tree-item">...${f & 0x04 ? "1" : "0"} .... = Reset: ${f & 0x04 ? "Set" : "Not set"}</div>
+            <div class="tree-item">.... ${f & 0x02 ? "1" : "0"}... = Syn: ${f & 0x02 ? "Set" : "Not set"}</div>
+            <div class="tree-item">.... .${f & 0x01 ? "1" : "0"}.. = Fin: ${f & 0x01 ? "Set" : "Not set"}</div>
+        </details>
+
+        <div class="tree-item">Window: ${t.tcp_win}</div>
+        <details>
+            <summary>[SEQ/ACK analysis]</summary>
+            <div class="tree-item">Note: Relative sequence numbers are calculated by frontend if stateful.</div>
+        </details>
+    </details>`;
+                } else if (t.udp_sp) {
+                    // UDP
+                    html += `
+                <details open>
+                    <summary>User Datagram Protocol, Src Port: ${t.udp_sp}, Dst Port: ${t.udp_dp}</summary>
+                    <div class="tree-item">Source Port: ${t.udp_sp}</div>
+                    <div class="tree-item">Destination Port: ${t.udp_dp}</div>
+                    <div class="tree-item">Length: ${t.udp_len}</div>
+                    <div class="tree-item">Checksum: 0x${t.udp_check.toString(16).padStart(4, "0")}</div>
+                    <div class="tree-item">[UDP payload (${t.udp_len - 8} bytes)]</div>
+                </details>`;
+                } else if (t.icmp_type !== undefined) {
+                    // ICMP
+                    let detailHtml = "";
+                    // 如果是 Ping 包，显示 ID 和 Seq
+                    if (t.icmp_id !== undefined) {
+                        detailHtml = `
+                            <div class="tree-item">Identifier (BE): ${t.icmp_id} (0x${t.icmp_id.toString(16).padStart(4, "0")})</div>
+                            <div class="tree-item">Sequence number (BE): ${t.icmp_seq} (0x${t.icmp_seq.toString(16).padStart(4, "0")})</div>
+                        `;
+                    }
+
+                    html += `
+                <details open>
+                    <summary>Internet Control Message Protocol</summary>
+                    <div class="tree-item">Type: ${t.icmp_type} (${t.icmp_type_str})</div>
+                    <div class="tree-item">Code: ${t.icmp_code}</div>
+                    <div class="tree-item">Checksum: 0x${t.icmp_check.toString(16).padStart(4, "0")}</div>
+                    ${detailHtml}
+                </details>`;
+                }
+
+                // HTTP 层
+                if (t.http_first_line) {
+                    let headerHtml = "";
+                    if (t.http_headers && Array.isArray(t.http_headers)) {
+                        headerHtml = t.http_headers.map((h) => `<div class="tree-item">${h}</div>`).join("");
+                    }
+
+                    html += `
+    <details open>
+        <summary>Hypertext Transfer Protocol</summary>
+        <div class="tree-item" style="font-weight: bold; color: #005a9e;">${t.http_first_line}</div>
+        <details>
+            <summary>HTTP Headers</summary>
+            ${headerHtml}
+        </details>
+    </details>`;
+                }
+
+                document.getElementById("treeView").innerHTML = html;
+            }
+
+            // 获取 Flag 简述
+            function getFlagSummary(f) {
+                let res = [];
+                if (f & 0x02) res.push("SYN");
+                if (f & 0x10) res.push("ACK");
+                if (f & 0x01) res.push("FIN");
+                if (f & 0x04) res.push("RST");
+                if (f & 0x08) res.push("PSH");
+                return res.join(", ");
+            }
+
+            // 按钮逻辑
+            document.getElementById("startBtn").onclick = () => {
+                streamMap = {};
+                lenMap = { "<64": 0, "64-1500": 0, ">1500": 0 };
+                document.getElementById("streamStats").innerHTML = "等待数据...";
+
+                ws.send(
+                    JSON.stringify({
+                        cmd: "start",
+                        device_index: parseInt(document.getElementById("devSelect").value),
+                        filter: document.getElementById("filterInput").value,
+                        save: true,
+                    })
+                );
+                document.getElementById("pBody").innerHTML = "";
+                document.getElementById("status").innerText = "● 正在捕获...";
+            };
+            document.getElementById("pauseBtn").onclick = () => {
+                isPaused = !isPaused;
+                document.getElementById("pauseBtn").innerText = isPaused ? "▶ 继续" : "⏸ 暂停";
+                document.getElementById("pauseBtn").classList.toggle("active", isPaused);
+            };
+            document.getElementById("saveBtn").onclick = () => {
+                fetch(`http://${host}:${port}/api/save`)
+                    .then((res) => alert("导出成功"))
+                    .catch((e) => alert("导出失败"));
+            };
+
+            // 定义看板更新函数
+            function updateDashboard(packets, stats) {
+                // 累加数据
+                packets.forEach((pkt) => {
+                    // 长度分布统计
+                    if (pkt.len < 64) lenMap["<64"]++;
+                    else if (pkt.len <= 1500) lenMap["64-1500"]++;
+                    else lenMap[">1500"]++;
+
+                    // 会话统计
+                    if (pkt.src && pkt.dst) {
+                        let sid = `${pkt.src} ↔ ${pkt.dst}`;
+                        streamMap[sid] = (streamMap[sid] || 0) + 1;
+                    }
+                });
+
+                // B. 更新长度分布 UI
+                const lenEl = document.getElementById("lenDistStats");
+                if (lenEl) {
+                    lenEl.innerHTML = Object.entries(lenMap)
+                        .map(
+                            ([k, v]) =>
+                                `<div style="font-size:12px; display:flex; justify-content:space-between; border-bottom:1px dashed #ddd; margin-bottom:4px;"><span>${k}B:</span><b>${v}</b></div>`
+                        )
+                        .join("");
+                }
+
+                const streamEl = document.getElementById("streamStats");
+                if (streamEl) {
+                    const topSessions = Object.entries(streamMap)
+                        .sort((a, b) => b[1] - a[1])
+                        .slice(0, 5);
+                    streamEl.innerHTML = topSessions.length
+                        ? topSessions
+                              .map(
+                                  ([id, count]) =>
+                                      `<div style="font-size:11px; display:flex; justify-content:space-between; margin-bottom:4px;"><span title="${id}">${id.substring(
+                                          0,
+                                          22
+                                      )}...</span><b>${count}</b></div>`
+                              )
+                              .join("")
+                        : "等待数据...";
+                }
+
+                const protoEl = document.getElementById("protoStats");
+                if (protoEl && stats) {
+                    protoEl.innerHTML = `
+        <div style="font-size:12px; display:flex; justify-content:space-between; margin-bottom:4px;"><span>TCP:</span><b>${stats.tcp}</b></div>
+        <div style="font-size:12px; display:flex; justify-content:space-between; margin-bottom:4px;"><span>UDP:</span><b>${stats.udp}</b></div>
+        <div style="font-size:12px; display:flex; justify-content:space-between; margin-bottom:4px;"><span>HTTP:</span><b>${stats.http}</b></div>
+        <div style="font-size:12px; display:flex; justify-content:space-between; margin-bottom:4px;"><span>ICMP/v6:</span><b>${stats.icmp}</b></div>
+    `;
+                }
+            }
+        </script>
+    </body>
+</html>

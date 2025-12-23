@@ -1,0 +1,41 @@
+# --- Visual Studio 临时文件 ---
+.vs/
+out/
+build/
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+*.db
+*.opendb
+*.pch
+*.idb
+*.pdb
+*.ilk
+*.cache
+
+# --- 编译生成的二进制文件 ---
+# 排除所有的 .exe，但如果你想保留某些工具，可以单独放行
+*.exe
+*.obj
+*.lib
+*.dll
+
+# 排除本项目生成的特定程序
+WiresharkLike/WiresharkLike/main.exe
+WiresharkLike/WiresharkLike/WebWireshark.exe
+
+# --- 资源同步生成的副本 ---
+# 排除 main.exe 同级目录下的 index.html 副本（因为它是由 run.bat 从 frontend 自动拷贝的）
+WiresharkLike/WiresharkLike/index.html
+
+# --- 捕获的数据包文件 ---
+*.pcap
+
+# --- 外部依赖 SDK (重要) ---
+# Npcap SDK 通常很大且属于外部依赖，建议让用户自行下载，不要上传到仓库
+npcapSdk/
+
+# --- 操作系统临时文件 ---
+Thumbs.db
+.DS_Store

@@ -1,0 +1,35 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "type": "cppbuild",
+            "label": "C/C++: cl.exe 编译 Npcap 项目",
+            "command": "cl.exe",
+            "args": [
+                "/Zi",
+                "/EHsc",
+                "/nologo",
+                "/std:c++17",
+                "/D_WIN32_WINNT=0x0A00",
+                "/I",
+                "D:/devDemo/cpp/WiresharkLike/npcapSdk/Include",
+                "${file}",
+                "/Fe${fileDirname}\\${fileBasenameNoExtension}.exe",
+                "/link",
+                "/LIBPATH:D:/devDemo/cpp/WiresharkLike/npcapSdk/Lib/x64",
+                "wpcap.lib",
+                "Packet.lib",
+                "ws2_32.lib"
+            ],
+            "options": {
+                "cwd": "${fileDirname}"
+            },
+            "problemMatcher": ["$msCompile"],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "detail": "使用 MSVC 编译器并链接 Npcap SDK"
+        }
+    ]
+}
